@@ -1,0 +1,386 @@
+openapi: 3.1.0
+info:
+  title: SaaSium API
+  version: 1.0.0
+  description: API for authentication, profile setup, publication, public digital cards, and booking-enabled owner wallets.
+servers:
+  - url: http://localhost:4000/api/v1
+security:
+  - sessionCookie: []
+paths:
+  /auth/login:
+    post:
+      security: []
+      summary: Sign in and create an authenticated session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200': { description: Signed in; sets HttpOnly session cookie }
+        '401': { $ref: '#/components/responses/ApiError' }
+  /auth/logout:
+    post:
+      summary: Destroy the current session
+      responses:
+        '204': { description: Session destroyed }
+  /auth/me:
+    get:
+      summary: Return the authenticated user
+      responses:
+        '200': { description: User }
+        '401': { $ref: '#/components/responses/ApiError' }
+  /business-types:
+    get:
+      security: []
+      summary: List active business and profession types
+      parameters:
+        - in: query
+          name: entityType
+          required: true
+          schema: { type: string, enum: [person, business] }
+      responses:
+        '200': { description: Ordered type options }
+  /business-types/admin:
+    get:
+      summary: Admin-only list of feature entitlements by business type or profession
+      parameters:
+        - in: query
+          name: entityType
+          required: false
+          schema: { type: string, enum: [person, business] }
+      responses:
+        '200': { description: Business types and their wallet/CMS access flags }
+        '403': { $ref: '#/components/responses/ApiError' }
+  /business-types/admin/{businessTypeId}/features:
+    patch:
+      summary: Admin-only update to business type feature entitlements
+      parameters:
+        - { in: path, name: businessTypeId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [walletAccess, cmsAccess]
+              properties:
+                walletAccess: { type: boolean }
+                cmsAccess: { type: boolean }
+      responses:
+        '200': { description: Updated feature entitlements }
+        '403': { $ref: '#/components/responses/ApiError' }
+  /actions:
+    get:
+      security: []
+      summary: List actions configured for a profile type
+      parameters:
+        - in: query
+          name: entityType
+          required: true
+          schema: { type: string, enum: [person, business] }
+        - in: query
+          name: businessTypeId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Ordered eligible action definitions }
+        '404': { $ref: '#/components/responses/ApiError' }
+  /profiles/slug-availability:
+    get:
+      summary: Check whether a normalized slug can be reserved
+      parameters:
+        - in: query
+          name: slug
+          required: true
+          schema: { type: string }
+        - in: query
+          name: excludeProfileId
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Availability and normalized slug }
+  /me/profiles:
+    get:
+      summary: List the authenticated user's profiles
+      responses:
+        '200': { description: Profile summaries }
+  /profiles:
+    get:
+      summary: List the authenticated user's profiles
+      responses:
+        '200': { description: Profile summaries }
+    post:
+      summary: Create a draft profile and normalized child records
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfileWrite' }
+      responses:
+        '201': { description: Created profile }
+        '400': { $ref: '#/components/responses/ApiError' }
+  /profiles/{profileId}:
+    parameters:
+      - in: path
+        name: profileId
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Get an owned profile and its child records
+      responses:
+        '200': { description: Profile details }
+        '404': { $ref: '#/components/responses/ApiError' }
+    patch:
+      summary: Update an owned draft profile and child records
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfileWrite' }
+      responses:
+        '200': { description: Updated profile }
+        '400': { $ref: '#/components/responses/ApiError' }
+  /profiles/{profileId}/publish:
+    post:
+      summary: Validate and publish an owned profile
+      parameters:
+        - in: path
+          name: profileId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Published profile and canonical URL }
+        '400': { $ref: '#/components/responses/ApiError' }
+  /public/profiles/{slug}:
+    get:
+      security: []
+      summary: Read a published public vCard
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Published vCard response }
+        '404': { $ref: '#/components/responses/ApiError' }
+  /public/profiles/{slug}/complete:
+    get:
+      security: []
+      summary: Read published complete-profile sections
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Complete profile response }
+        '404': { $ref: '#/components/responses/ApiError' }
+  /public/subscription-inquiries:
+    post:
+      security: []
+      summary: Save a public subscription inquiry for manual follow-up
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fullName, email, phone, profession, plan, consent]
+              properties:
+                fullName: { type: string, minLength: 2, maxLength: 160 }
+                businessName: { type: string, maxLength: 180 }
+                email: { type: string, format: email, maxLength: 320 }
+                phone: { type: string, minLength: 7, maxLength: 40 }
+                profession: { type: string, minLength: 2, maxLength: 120 }
+                plan: { type: string, enum: [vcard, booking_site, help] }
+                consent: { type: boolean, const: true }
+      responses:
+        '201': { description: Inquiry saved for follow-up }
+        '400': { $ref: '#/components/responses/ApiError' }
+        '429': { description: Too many requests; try again later }
+  /wallet:
+    get:
+      summary: Return the authenticated owner's ledger-derived wallet summary
+      responses:
+        '200': { description: Wallet summary in integer paise }
+        '403': { $ref: '#/components/responses/ApiError' }
+  /wallet/transactions:
+    get:
+      summary: List immutable wallet transactions with ledger entries
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
+        - { in: query, name: type, schema: { type: string } }
+      responses:
+        '200': { description: Paginated wallet transaction history }
+  /wallet/transactions/{transactionId}:
+    get:
+      summary: Read a wallet transaction owned by the authenticated user
+      parameters:
+        - { in: path, name: transactionId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Transaction and ledger entries }
+        '404': { $ref: '#/components/responses/ApiError' }
+  /wallet/earnings:
+    get:
+      summary: List earnings with release and funds-availability state
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
+        - { in: query, name: status, schema: { type: string, enum: [pending, released, on_hold, reversed] } }
+      responses:
+        '200': { description: Paginated earning records in integer paise }
+  /wallet/earnings/{earningId}:
+    get:
+      summary: Read one earning owned by the authenticated user
+      parameters:
+        - { in: path, name: earningId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Earning details }
+        '404': { $ref: '#/components/responses/ApiError' }
+  /wallet/withdrawals:
+    get:
+      summary: List withdrawal requests
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
+        - { in: query, name: status, schema: { type: string, enum: [requested, processing, paid, failed, cancelled] } }
+      responses:
+        '200': { description: Paginated withdrawal history }
+    post:
+      summary: Reserve available funds and request a payout
+      parameters:
+        - { in: header, name: Idempotency-Key, required: true, schema: { type: string, minLength: 8, maxLength: 160 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WithdrawalRequest' }
+      responses:
+        '202': { description: Withdrawal request status }
+        '409': { $ref: '#/components/responses/ApiError' }
+  /wallet/withdrawals/{withdrawalId}:
+    get:
+      summary: Read one withdrawal owned by the authenticated user
+      parameters:
+        - { in: path, name: withdrawalId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Withdrawal status and amount in paise }
+        '404': { $ref: '#/components/responses/ApiError' }
+  /wallet/payout-account:
+    get:
+      summary: List masked payout accounts
+      parameters:
+        - in: query
+          name: profileId
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Payout accounts owned by the authenticated user }
+    post:
+      summary: Save encrypted bank or UPI details against a profile without contacting the payout provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PayoutAccountInput' }
+      responses:
+        '201': { description: Masked payout account }
+  /wallet/payout-account/{accountId}:
+    patch:
+      summary: Change the primary payout account
+      parameters:
+        - { in: path, name: accountId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isPrimary]
+              properties:
+                isPrimary: { type: boolean }
+      responses:
+        '200': { description: Updated payout-account selection }
+        '404': { $ref: '#/components/responses/ApiError' }
+  /webhooks/razorpayx/payouts:
+    post:
+      security: []
+      summary: Receive a signature-verified RazorpayX payout event
+      parameters:
+        - { in: header, name: X-Razorpay-Signature, required: true, schema: { type: string } }
+        - { in: header, name: X-Razorpay-Event-Id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Event durably recorded and processed or queued for reconciliation }
+        '401': { $ref: '#/components/responses/ApiError' }
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: saasium_session
+  responses:
+    ApiError:
+      description: Standard API error
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+                  details: {}
+                  requestId: { type: string }
+  schemas:
+    WithdrawalRequest:
+      type: object
+      additionalProperties: false
+      required: [amountPaise, payoutAccountId]
+      properties:
+        amountPaise: { type: integer, minimum: 1, description: Amount in paise }
+        payoutAccountId: { type: string, format: uuid }
+    PayoutAccountInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [profileId, accountType, accountHolderName, accountNumber, ifsc]
+          properties:
+            profileId: { type: string, format: uuid }
+            accountType: { const: bank }
+            accountHolderName: { type: string, minLength: 2, maxLength: 160 }
+            accountNumber: { type: string, pattern: '^[0-9]{8,18}$' }
+            ifsc: { type: string, pattern: '^[A-Z]{4}0[A-Z0-9]{6}$' }
+        - type: object
+          additionalProperties: false
+          required: [profileId, accountType, accountHolderName, upiId]
+          properties:
+            profileId: { type: string, format: uuid }
+            accountType: { const: upi }
+            accountHolderName: { type: string, minLength: 2, maxLength: 160 }
+            upiId: { type: string, pattern: '^[a-z0-9._-]{2,256}@[a-zA-Z]{2,64}$' }
+    ProfileWrite:
+      type: object
+      required: [entityType, businessTypeId]
+      properties:
+        entityType: { type: string, enum: [person, business] }
+        businessTypeId: { type: string, format: uuid }
+        displayName: { type: string }
+        slug: { type: string }
+        contacts: { type: array, items: { type: object } }
+        links: { type: array, items: { type: object } }
+        locations: { type: array, items: { type: object } }
+        actions: { type: array, items: { type: object } }
+        sections: { type: array, items: { type: object } }
